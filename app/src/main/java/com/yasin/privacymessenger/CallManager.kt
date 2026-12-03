@@ -17,17 +17,13 @@ import org.json.JSONObject
 import org.webrtc.*
 import org.webrtc.audio.JavaAudioDeviceModule
 
-
 object CallManager {
 
     private const val TAG = "CallManager"
-
     private const val SERVER_URL = "https://privacymessenger.onrender.com"
 
-    // 🔴 METERED TURN CREDENTIALS
     private const val TURN_USERNAME = "34f590628d56369328deedc7"
     private const val TURN_PASSWORD = "bKksrbruXeyqFrL3"
-
     private const val CALL_TIMEOUT_MS = 45_000L
 
     private var socket: Socket? = null
@@ -36,72 +32,54 @@ object CallManager {
     private var audioSource: AudioSource? = null
     private var localAudioTrack: AudioTrack? = null
 
+    // Video Track Variables
+    private var eglBase: EglBase? = null
+    private var videoCapturer: CameraVideoCapturer? = null
+    private var videoSource: VideoSource? = null
+    private var localVideoTrack: VideoTrack? = null
+    private var localVideoView: SurfaceViewRenderer? = null
+    private var remoteVideoView: SurfaceViewRenderer? = null
+    private var surfaceTextureHelper: SurfaceTextureHelper? = null // FIXED: Added helper
+
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var isMuted = false
+    private var isSpeakerOn = false
 
     private var targetCallAddress: String? = null
     private var currentUsername: String = ""
+    private var isVideoCall = false
 
-    // Remote ICE candidates that arrived before setRemoteDescription completed.
-    // libwebrtc silently drops addIceCandidate() calls in that window, so we
-    // buffer them here and drain once the remote description is ready.
     private val pendingRemoteCandidates = mutableListOf<IceCandidate>()
 
     private var callTimeoutJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // ==========================================
-    // CONNECTION STATE
-    // ==========================================
-
+    // States
     private val _socketConnected = MutableStateFlow(false)
     val socketConnected: StateFlow<Boolean> = _socketConnected
-
     private val _registered = MutableStateFlow(false)
     val registered: StateFlow<Boolean> = _registered
-
-    // ==========================================
-    // CALL STATE
-    // ==========================================
-
     private val _incomingCall = MutableStateFlow<String?>(null)
     val incomingCall: StateFlow<String?> = _incomingCall
-
     private val _incomingCallerName = MutableStateFlow<String?>(null)
     val incomingCallerName: StateFlow<String?> = _incomingCallerName
-
     private val _callState = MutableStateFlow("IDLE")
     val callState: StateFlow<String> = _callState
 
-    // ==========================================
-    // MESSAGE EVENTS
-    // ==========================================
-
+    // Messages
     private val _incomingMessages = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
     val incomingMessages: SharedFlow<JSONObject> = _incomingMessages
-
     private val _messageDelivered = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
     val messageDelivered: SharedFlow<JSONObject> = _messageDelivered
-
     private val _messageUndelivered = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
     val messageUndelivered: SharedFlow<JSONObject> = _messageUndelivered
 
-    // ==========================================
-    // INITIALIZATION
-    // ==========================================
-
     @Synchronized
     fun init(context: Context, username: String) {
-        if (peerConnectionFactory != null) {
-            if (currentUsername != username) {
-                Log.w(TAG, "CallManager already initialized for another user")
-            }
-            return
-        }
-
+        if (peerConnectionFactory != null) return
         currentUsername = username
         audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
         initWebRTC(context.applicationContext)
         initSocket()
     }
@@ -124,55 +102,65 @@ object CallManager {
             )
             .createAudioDeviceModule()
 
+        eglBase = EglBase.create()
+        val encoderFactory = DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true)
+        val decoderFactory = DefaultVideoDecoderFactory(eglBase!!.eglBaseContext)
+
         peerConnectionFactory = PeerConnectionFactory.builder()
             .setAudioDeviceModule(audioDeviceModule)
+            .setVideoEncoderFactory(encoderFactory)
+            .setVideoDecoderFactory(decoderFactory)
             .createPeerConnectionFactory()
     }
 
-    // ==========================================
-    // CREATE A FRESH PEER CONNECTION FOR EACH CALL
-    // ==========================================
+    fun initVideoViews(localView: SurfaceViewRenderer, remoteView: SurfaceViewRenderer) {
+        this.localVideoView = localView
+        this.remoteVideoView = remoteView
+
+        localVideoView?.init(eglBase?.eglBaseContext, null)
+        localVideoView?.setMirror(true)
+        localVideoView?.setEnableHardwareScaler(true)
+
+        remoteVideoView?.init(eglBase?.eglBaseContext, null)
+        remoteVideoView?.setEnableHardwareScaler(true)
+    }
 
     private fun createPeerConnection() {
-        closePeerConnection() // always start clean
+        closePeerConnection()
 
-        val factory = peerConnectionFactory ?: run {
-            Log.e(TAG, "PeerConnectionFactory not initialised")
-            return
-        }
+        val factory = peerConnectionFactory ?: return
 
-        val audioConstraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("echoCancellation", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("autoGainControl", "true"))
-            mandatory.add(MediaConstraints.KeyValuePair("noiseSuppression", "true"))
-        }
-
+        // Audio
+        val audioConstraints = MediaConstraints()
         audioSource = factory.createAudioSource(audioConstraints)
         localAudioTrack = factory.createAudioTrack("audio0", audioSource)
 
-        // 🔴 METERED TURN SERVERS
-        val iceServers = mutableListOf(
-            PeerConnection.IceServer.builder("stun:stun.relay.metered.ca:80")
-                .createIceServer()
-        )
+        // Video (FIXED INITIALIZATION)
+        if (isVideoCall) {
+            videoCapturer = createCameraCapturer()
+            videoSource = factory.createVideoSource(false) 
+            
+            // 1. Create SurfaceTextureHelper
+            surfaceTextureHelper = SurfaceTextureHelper.create("CaptureThread", eglBase?.eglBaseContext)
+            
+            // 2. Initialize Capturer
+            videoCapturer?.initialize(surfaceTextureHelper, localVideoView?.context, videoSource?.capturerObserver)
+            
+            // 3. Start Capture
+            videoCapturer?.startCapture(1280, 720, 30)
+            
+            localVideoTrack = factory.createVideoTrack("video0", videoSource)
+            localVideoTrack?.addSink(localVideoView)
+        }
 
-        if (TURN_USERNAME.isNotBlank() && TURN_PASSWORD.isNotBlank()) {
-            val turnUrls = listOf(
-                "turn:global.relay.metered.ca:80",
-                "turn:global.relay.metered.ca:80?transport=tcp",
-                "turn:global.relay.metered.ca:443",
-                "turns:global.relay.metered.ca:443?transport=tcp"
-            )
-            turnUrls.forEach { url ->
-                iceServers.add(
-                    PeerConnection.IceServer.builder(url)
-                        .setUsername(TURN_USERNAME)
-                        .setPassword(TURN_PASSWORD)
-                        .createIceServer()
-                )
-            }
-        } else {
-            Log.w(TAG, "No TURN server configured – calls across strict NAT may fail")
+        // TURN/STUN
+        val iceServers = mutableListOf(PeerConnection.IceServer.builder("stun:stun.relay.metered.ca:80").createIceServer())
+        val turnUrls = listOf(
+            "turn:global.relay.metered.ca:80", "turn:global.relay.metered.ca:80?transport=tcp",
+            "turn:global.relay.metered.ca:443", "turns:global.relay.metered.ca:443?transport=tcp"
+        )
+        turnUrls.forEach { url ->
+            iceServers.add(PeerConnection.IceServer.builder(url).setUsername(TURN_USERNAME).setPassword(TURN_PASSWORD).createIceServer())
         }
 
         val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -180,48 +168,31 @@ object CallManager {
         }
 
         peerConnection = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
-            override fun onIceCandidate(candidate: IceCandidate) {
-                sendIceCandidate(candidate)
-            }
+            override fun onIceCandidate(candidate: IceCandidate) = sendIceCandidate(candidate)
 
-            // Remote audio track arrives here in Unified Plan.
             override fun onTrack(transceiver: RtpTransceiver?) {
                 val track = transceiver?.receiver?.track()
                 if (track is AudioTrack) {
                     track.setEnabled(true)
-                    // Ensure the audio session is in voice-call mode the moment
-                    // a remote track actually arrives.
                     audioManager?.mode = AudioManager.MODE_IN_COMMUNICATION
-                    Log.d(TAG, "Remote audio track enabled")
-                } else {
-                    Log.w(TAG, "onTrack received non-audio or null track: $track")
+                } else if (track is VideoTrack) {
+                    track.setEnabled(true)
+                    track.addSink(remoteVideoView)
+                    runOnUiThread { remoteVideoView?.visibility = android.view.View.VISIBLE }
                 }
             }
 
             override fun onConnectionChange(newState: PeerConnection.PeerConnectionState) {
-                Log.d(TAG, "PeerConnection state: $newState")
-                when (newState) {
-                    PeerConnection.PeerConnectionState.CONNECTED -> {
-                        _callState.value = "CONNECTED"
-                        cancelCallTimeout()
-                    }
-                    PeerConnection.PeerConnectionState.FAILED -> {
-                        Log.e(TAG, "PeerConnection FAILED")
-                        finishCallLocally()
-                    }
-                    PeerConnection.PeerConnectionState.DISCONNECTED -> {
-                        Log.w(TAG, "PeerConnection DISCONNECTED")
-                    }
-                    else -> {}
+                if (newState == PeerConnection.PeerConnectionState.CONNECTED) {
+                    _callState.value = "CONNECTED"
+                    cancelCallTimeout()
+                } else if (newState == PeerConnection.PeerConnectionState.FAILED) {
+                    finishCallLocally()
                 }
             }
 
             override fun onIceConnectionChange(newState: PeerConnection.IceConnectionState) {
-                Log.d(TAG, "ICE state: $newState")
-                if (newState == PeerConnection.IceConnectionState.FAILED) {
-                    Log.e(TAG, "ICE connection failed")
-                    finishCallLocally()
-                }
+                if (newState == PeerConnection.IceConnectionState.FAILED) finishCallLocally()
             }
 
             override fun onSignalingChange(p0: PeerConnection.SignalingState?) {}
@@ -236,352 +207,198 @@ object CallManager {
         })
 
         peerConnection?.addTrack(localAudioTrack)
+        if (isVideoCall && localVideoTrack != null) peerConnection?.addTrack(localVideoTrack)
+    }
+
+    private fun createCameraCapturer(): CameraVideoCapturer? {
+        val context = localVideoView?.context ?: return null
+        val enumerator = Camera2Enumerator(context)
+        for (deviceName in enumerator.deviceNames) {
+            if (enumerator.isFrontFacing(deviceName)) return enumerator.createCapturer(deviceName, null)
+        }
+        return null
     }
 
     private fun closePeerConnection() {
-        // Drop any candidates that never made it into the peer connection.
         pendingRemoteCandidates.clear()
-
-        peerConnection?.let {
-            it.close()
-            it.dispose()
-            peerConnection = null
-        }
-        localAudioTrack?.let {
-            it.setEnabled(false)
-            it.dispose()
-            localAudioTrack = null
-        }
-        audioSource?.let {
-            it.dispose()
-            audioSource = null
-        }
+        try { videoCapturer?.stopCapture() } catch (e: Exception) {}
+        
+        videoCapturer?.dispose(); videoCapturer = null
+        videoSource?.dispose(); videoSource = null
+        localVideoTrack?.dispose(); localVideoTrack = null
+        surfaceTextureHelper?.dispose(); surfaceTextureHelper = null // FIXED: Dispose helper
+        
+        peerConnection?.close(); peerConnection?.dispose(); peerConnection = null
+        localAudioTrack?.dispose(); localAudioTrack = null
+        audioSource?.dispose(); audioSource = null
         targetCallAddress = null
+        
+        localVideoView?.clearImage()
+        remoteVideoView?.clearImage()
     }
-
-    // ==========================================
-    // REMOTE ICE CANDIDATE QUEUE
-    // ==========================================
 
     private fun drainPendingCandidates() {
         val pc = peerConnection ?: return
-        if (pendingRemoteCandidates.isEmpty()) return
-        Log.d(TAG, "Draining ${pendingRemoteCandidates.size} queued remote ICE candidates")
         pendingRemoteCandidates.forEach { pc.addIceCandidate(it) }
         pendingRemoteCandidates.clear()
     }
 
-    // ==========================================
-    // AUDIO FOCUS & ROUTING
-    // ==========================================
-
     private fun requestAudioFocus() {
         val am = audioManager ?: return
         am.mode = AudioManager.MODE_IN_COMMUNICATION
-
+        if (isSpeakerOn) am.isSpeakerphoneOn = true
+        
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-
-            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                .setAudioAttributes(attrs)
-                .setOnAudioFocusChangeListener { }
-                .build()
-
+            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build()
+            audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs).build()
             am.requestAudioFocus(audioFocusRequest!!)
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(
-                null,
-                AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
-            )
         }
     }
 
     private fun abandonAudioFocus() {
         val am = audioManager ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            am.abandonAudioFocus(null)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
         am.mode = AudioManager.MODE_NORMAL
+        am.isSpeakerphoneOn = false
     }
 
-    // ==========================================
-    // SOCKET INITIALIZATION
-    // ==========================================
+    fun toggleMute(): Boolean {
+        isMuted = !isMuted
+        localAudioTrack?.setEnabled(!isMuted)
+        return isMuted
+    }
+
+    fun toggleSpeaker(): Boolean {
+        isSpeakerOn = !isSpeakerOn
+        audioManager?.isSpeakerphoneOn = isSpeakerOn
+        return isSpeakerOn
+    }
+
+    fun switchCamera() {
+        videoCapturer?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+            override fun onCameraSwitchDone(isFrontFacing: Boolean) {}
+            override fun onCameraSwitchError(error: String?) {}
+        })
+    }
 
     private fun initSocket() {
         try {
-            val options = IO.Options().apply {
-                reconnection = true
-                reconnectionAttempts = Int.MAX_VALUE
-                reconnectionDelay = 1000
-                reconnectionDelayMax = 5000
-            }
-
+            val options = IO.Options().apply { reconnection = true }
             socket = IO.socket(SERVER_URL, options)
 
-            socket?.on(Socket.EVENT_CONNECT) {
-                Log.d(TAG, "Socket connected")
-                _socketConnected.value = true
-                _registered.value = false
-                socket?.emit("register", currentUsername)
-            }
+            socket?.on(Socket.EVENT_CONNECT) { _socketConnected.value = true; socket?.emit("register", currentUsername) }
+            socket?.on("registration-success") { _registered.value = true }
+            socket?.on("receive-message") { args -> (args.firstOrNull() as? JSONObject)?.let { _incomingMessages.tryEmit(it) } }
+            socket?.on("message-delivered") { args -> (args.firstOrNull() as? JSONObject)?.let { _messageDelivered.tryEmit(it) } }
+            socket?.on("message-undelivered") { args -> (args.firstOrNull() as? JSONObject)?.let { _messageUndelivered.tryEmit(it) } }
 
-            socket?.on("registration-success") {
-                _registered.value = true
-            }
-
-            socket?.on("registration-error") { args ->
-                val data = args.firstOrNull() as? JSONObject
-                Log.e(TAG, "Registration failed: ${data?.optString("message")}")
-                _registered.value = false
-            }
-
-            socket?.on(Socket.EVENT_DISCONNECT) {
-                _socketConnected.value = false
-                _registered.value = false
-            }
-
-            // ----- Messages -----
-            socket?.on("receive-message") { args ->
-                (args.firstOrNull() as? JSONObject)?.let { _incomingMessages.tryEmit(it) }
-            }
-            socket?.on("message-delivered") { args ->
-                (args.firstOrNull() as? JSONObject)?.let { _messageDelivered.tryEmit(it) }
-            }
-            socket?.on("message-undelivered") { args ->
-                (args.firstOrNull() as? JSONObject)?.let { _messageUndelivered.tryEmit(it) }
-            }
-
-            // ----- Call signalling -----
             socket?.on("incoming-call") { args ->
                 val data = args.firstOrNull() as? JSONObject ?: return@on
-                val fromSocketId = data.optString("fromSocketId").ifEmpty {
-                    data.optString("from")
-                }
-                val callerUsername = data.optString("fromUsername").ifEmpty { "Unknown" }
-                val offer = data.optJSONObject("offer") ?: return@on
-
-                // Prepare a fresh peer connection for this incoming call.
+                isVideoCall = data.optBoolean("isVideo", false)
                 createPeerConnection()
-
-                // Keep the mic muted until the user answers.
                 localAudioTrack?.setEnabled(false)
 
-                targetCallAddress = fromSocketId
-                _incomingCall.value = fromSocketId
-                _incomingCallerName.value = callerUsername
+                targetCallAddress = data.optString("fromSocketId").ifEmpty { data.optString("from") }
+                _incomingCall.value = targetCallAddress
+                _incomingCallerName.value = data.optString("fromUsername").ifEmpty { "Unknown" }
                 _callState.value = "RINGING"
 
-                val remoteDesc = SessionDescription(
-                    SessionDescription.Type.OFFER,
-                    offer.getString("sdp")
-                )
-                // Drain any candidates that arrived in the tiny window between
-                // socket dispatch and setRemoteDescription completing.
-                peerConnection?.setRemoteDescription(object : SimpleSdpObserver() {
-                    override fun onSetSuccess() {
-                        drainPendingCandidates()
-                    }
-                }, remoteDesc)
-
-                Log.d(TAG, "Incoming call from $callerUsername ($fromSocketId)")
+                val remoteDesc = SessionDescription(SessionDescription.Type.OFFER, data.getJSONObject("offer").getString("sdp"))
+                peerConnection?.setRemoteDescription(object : SimpleSdpObserver() { override fun onSetSuccess() = drainPendingCandidates() }, remoteDesc)
             }
 
             socket?.on("call-answered") { args ->
                 val data = args.firstOrNull() as? JSONObject ?: return@on
-                val answer = data.optJSONObject("answer") ?: return@on
-                val remoteSocketId = data.optString("from")
-                if (remoteSocketId.isNotEmpty()) targetCallAddress = remoteSocketId
-
-                val remoteDesc = SessionDescription(
-                    SessionDescription.Type.ANSWER,
-                    answer.getString("sdp")
-                )
-                peerConnection?.setRemoteDescription(object : SimpleSdpObserver() {
-                    override fun onSetSuccess() {
-                        drainPendingCandidates()
-                    }
-                }, remoteDesc)
-
-                // "CONNECTING", not "CONNECTED" – audio may take 1-3 s.
+                if (data.optString("from").isNotEmpty()) targetCallAddress = data.optString("from")
+                val remoteDesc = SessionDescription(SessionDescription.Type.ANSWER, data.getJSONObject("answer").getString("sdp"))
+                peerConnection?.setRemoteDescription(object : SimpleSdpObserver() { override fun onSetSuccess() = drainPendingCandidates() }, remoteDesc)
                 _callState.value = "CONNECTING"
-                // Do NOT cancel the timeout yet – ICE still needs to complete.
             }
 
             socket?.on("ice-candidate") { args ->
                 val data = args.firstOrNull() as? JSONObject ?: return@on
-                val candidateJson = data.optJSONObject("candidate") ?: return@on
-                val candidate = IceCandidate(
-                    candidateJson.optString("sdpMid"),
-                    candidateJson.optInt("sdpMLineIndex"),
-                    candidateJson.optString("candidate")
-                )
-                val pc = peerConnection
-                if (pc?.remoteDescription == null) {
-                    // Remote description not set yet – queue. libwebrtc would
-                    // silently discard this otherwise.
-                    pendingRemoteCandidates.add(candidate)
-                    Log.d(TAG, "Queued remote ICE candidate (remote desc not ready)")
-                } else {
-                    pc.addIceCandidate(candidate)
-                }
+                val c = data.getJSONObject("candidate")
+                val candidate = IceCandidate(c.getString("sdpMid"), c.getInt("sdpMLineIndex"), c.getString("candidate"))
+                if (peerConnection?.remoteDescription == null) pendingRemoteCandidates.add(candidate)
+                else peerConnection?.addIceCandidate(candidate)
             }
 
-            socket?.on("call-ended") {
-                Log.d(TAG, "Remote user ended the call")
-                finishCallLocally()
-            }
-
-            socket?.on("call-failed") { args ->
-                val data = args.firstOrNull() as? JSONObject
-                Log.w(TAG, "Call failed: ${data?.optString("message")}")
-                finishCallLocally()
-            }
-
+            socket?.on("call-ended") { finishCallLocally() }
+            socket?.on("call-failed") { finishCallLocally() }
             socket?.connect()
-        } catch (e: Exception) {
-            Log.e(TAG, "Socket init error", e)
-        }
+        } catch (e: Exception) { Log.e(TAG, "Socket init error", e) }
     }
 
-    // ==========================================
-    // MESSAGE SENDING
-    // ==========================================
-
-    fun sendMessage(
-        clientMessageId: String,
-        receiverUsername: String,
-        content: String
-    ): Boolean {
-        if (socket?.connected() != true || !_registered.value) {
-            Log.w(TAG, "Cannot send message: socket not registered")
-            return false
-        }
-        return try {
-            val data = JSONObject().apply {
-                put("clientMessageId", clientMessageId)
-                put("receiverUsername", receiverUsername)
-                put("content", content)
-            }
-            socket?.emit("send-message", data)
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Message send error", e)
-            false
-        }
-    }
-
-    fun acknowledgeMessage(
-        clientMessageId: String,
-        senderUsername: String
-    ): Boolean {
+    fun sendMessage(clientMessageId: String, receiverUsername: String, content: String): Boolean {
         if (socket?.connected() != true || !_registered.value) return false
-        return try {
-            socket?.emit("message-delivered", JSONObject().apply {
-                put("clientMessageId", clientMessageId)
-                put("senderUsername", senderUsername)
-            })
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Ack error", e)
-            false
-        }
+        socket?.emit("send-message", JSONObject().apply { 
+            put("clientMessageId", clientMessageId)
+            put("receiverUsername", receiverUsername)
+            put("content", content) 
+        })
+        return true
+    }
+    
+    fun acknowledgeMessage(clientMessageId: String, senderUsername: String): Boolean {
+        if (socket?.connected() != true || !_registered.value) return false
+        socket?.emit("message-delivered", JSONObject().apply { 
+            put("clientMessageId", clientMessageId)
+            put("senderUsername", senderUsername) 
+        })
+        return true
     }
 
-    // ==========================================
-    // MAKE CALL
-    // ==========================================
-
-    fun makeCall(receiverUsername: String, receiverSocketId: String) {
+    fun makeCall(receiverUsername: String, receiverSocketId: String, video: Boolean) {
+        isVideoCall = video
         requestAudioFocus()
         createPeerConnection()
-        // Caller expects their mic to be live immediately.
         localAudioTrack?.setEnabled(true)
-
         targetCallAddress = receiverSocketId.ifEmpty { receiverUsername }
         _callState.value = "RINGING"
         startCallTimeout()
 
-        val constraints = MediaConstraints()
         peerConnection?.createOffer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription?) {
                 if (desc == null) return
                 peerConnection?.setLocalDescription(SimpleSdpObserver(), desc)
-
-                val offerJson = JSONObject().put("sdp", desc.description)
                 socket?.emit("call-user", JSONObject().apply {
                     put("to", receiverUsername)
-                    put("offer", offerJson)
+                    put("offer", JSONObject().put("sdp", desc.description))
+                    put("isVideo", isVideoCall)
                 })
             }
-        }, constraints)
+        }, MediaConstraints())
     }
-
-    // ==========================================
-    // ANSWER CALL
-    // ==========================================
 
     fun answerCall(fromSocketId: String) {
         targetCallAddress = fromSocketId
         requestAudioFocus()
-
-        // User accepted – mark as connecting and unmute the mic.
         _callState.value = "CONNECTING"
 
-        val constraints = MediaConstraints()
         peerConnection?.createAnswer(object : SimpleSdpObserver() {
             override fun onCreateSuccess(desc: SessionDescription?) {
                 if (desc == null) return
-                peerConnection?.setLocalDescription(object : SimpleSdpObserver() {
-                    override fun onSetSuccess() {
-                        // Mic only goes live once the answer SDP is set.
-                        localAudioTrack?.setEnabled(true)
-                    }
-                }, desc)
-
-                val answerJson = JSONObject().put("sdp", desc.description)
+                peerConnection?.setLocalDescription(object : SimpleSdpObserver() { override fun onSetSuccess() { localAudioTrack?.setEnabled(true) } }, desc)
                 socket?.emit("answer-call", JSONObject().apply {
                     put("to", fromSocketId)
-                    put("answer", answerJson)
+                    put("answer", JSONObject().put("sdp", desc.description))
                 })
             }
-        }, constraints)
+        }, MediaConstraints())
     }
-
-    // ==========================================
-    // ICE CANDIDATE
-    // ==========================================
 
     private fun sendIceCandidate(candidate: IceCandidate) {
         val target = targetCallAddress ?: return
-        val jsonCandidate = JSONObject().apply {
-            put("sdpMid", candidate.sdpMid)
-            put("sdpMLineIndex", candidate.sdpMLineIndex)
-            put("candidate", candidate.sdp)
-        }
         socket?.emit("ice-candidate", JSONObject().apply {
             put("to", target)
-            put("candidate", jsonCandidate)
+            put("candidate", JSONObject().apply {
+                put("sdpMid", candidate.sdpMid); put("sdpMLineIndex", candidate.sdpMLineIndex); put("candidate", candidate.sdp)
+            })
         })
     }
 
-    // ==========================================
-    // END CALL
-    // ==========================================
-
     fun endCall() {
-        val target = targetCallAddress
-        if (target != null) {
-            socket?.emit("end-call", JSONObject().apply { put("to", target) })
-        }
+        targetCallAddress?.let { socket?.emit("end-call", JSONObject().put("to", it)) }
         finishCallLocally()
     }
 
@@ -589,45 +406,31 @@ object CallManager {
         cancelCallTimeout()
         closePeerConnection()
         abandonAudioFocus()
-
         _incomingCall.value = null
         _incomingCallerName.value = null
         _callState.value = "IDLE"
+        isMuted = false
+        isSpeakerOn = false
     }
-
-    // ==========================================
-    // CALL TIMEOUT
-    // ==========================================
 
     private fun startCallTimeout() {
         cancelCallTimeout()
         callTimeoutJob = scope.launch {
             delay(CALL_TIMEOUT_MS)
-            // Only fires if we never reached CONNECTED.
-            if (_callState.value == "RINGING" || _callState.value == "CONNECTING") {
-                Log.w(TAG, "Call timed out")
-                endCall()
-            }
+            if (_callState.value == "RINGING" || _callState.value == "CONNECTING") endCall()
         }
     }
 
-    private fun cancelCallTimeout() {
-        callTimeoutJob?.cancel()
-        callTimeoutJob = null
-    }
-
-    // ==========================================
-    // SDP OBSERVER
-    // ==========================================
+    private fun cancelCallTimeout() { callTimeoutJob?.cancel(); callTimeoutJob = null }
 
     private open class SimpleSdpObserver : SdpObserver {
         override fun onCreateSuccess(desc: SessionDescription?) {}
         override fun onSetSuccess() {}
-        override fun onCreateFailure(error: String?) {
-            Log.e(TAG, "SDP creation failed: $error")
-        }
-        override fun onSetFailure(error: String?) {
-            Log.e(TAG, "SDP setting failed: $error")
-        }
+        override fun onCreateFailure(error: String?) {}
+        override fun onSetFailure(error: String?) {}
+    }
+
+    private fun runOnUiThread(action: () -> Unit) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post(action)
     }
 }

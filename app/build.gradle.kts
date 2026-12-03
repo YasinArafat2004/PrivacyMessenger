@@ -55,4 +55,4 @@ dependencies {
 
     // Stream WebRTC for Audio/Video (Provides the org.webrtc.* classes)
     implementation("io.getstream:stream-webrtc-android:1.3.0")
-}
+implementation("io.coil-kt:coil:2.7.0")}

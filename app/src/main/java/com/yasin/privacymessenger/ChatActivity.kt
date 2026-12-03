@@ -186,6 +186,15 @@ class ChatActivity : AppCompatActivity() {
 
             startActivity(callIntent)
         }
+	
+        val btnVideoCall = findViewById<ImageButton>(R.id.btnVideoCall)
+        btnVideoCall.setOnClickListener {
+            val videoIntent = Intent(this, CallActivity::class.java)
+            videoIntent.putExtra("isIncoming", false)
+            videoIntent.putExtra("isVideo", true) // Tell it to start video
+            videoIntent.putExtra("username", chatUsername)
+            startActivity(videoIntent)
+        }
     }
 
     // ==========================================

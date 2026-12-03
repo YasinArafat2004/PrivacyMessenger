@@ -55,7 +55,8 @@ app.get("/api/health", (_req, res) => {
     });
 });
 
-// Register a user.
+
+// Register a NEW user. Never overwrite an existing account.
 app.post("/api/users/register", async (req, res) => {
     const { username, name } = req.body || {};
 
@@ -87,29 +88,81 @@ app.post("/api/users/register", async (req, res) => {
         const result = await pool.query(
             `INSERT INTO users (username, actual_name)
              VALUES ($1, $2)
-             ON CONFLICT (username)
-             DO UPDATE SET actual_name = EXCLUDED.actual_name
+             ON CONFLICT DO NOTHING
              RETURNING username, actual_name AS name`,
             [u, n]
         );
 
+        if (result.rows.length === 0) {
+            return res.status(409).json({
+                success: false,
+                message: "Username is already taken"
+            });
+        }
+
         console.log(`[register] ${u} (${n})`);
 
-        res.json({
+        return res.status(201).json({
             success: true,
             data: result.rows[0]
         });
+
     } catch (err) {
         console.error("Register error:", err.message);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Database error"
         });
     }
 });
 
-// Search for a registered user.
+
+
+// Check whether a username is available.
+app.get("/api/users/username-available", async (req, res) => {
+    const username = (req.query.username || "").toString().trim();
+
+    if (
+        !username ||
+        username.length > 50 ||
+        !/^[a-zA-Z0-9_]+$/.test(username)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid username"
+        });
+    }
+
+    try {
+        const result = await pool.query(
+            `SELECT 1
+             FROM users
+             WHERE LOWER(username) = LOWER($1)
+             LIMIT 1`,
+            [username]
+        );
+
+        return res.json({
+            success: true,
+            data: {
+                username,
+                available: result.rows.length === 0
+            }
+        });
+
+    } catch (err) {
+        console.error("Username check error:", err.message);
+
+        return res.status(500).json({
+            success: false,
+            message: "Database error"
+        });
+    }
+});
+
+
+// Search for a registered user's public profile.
 app.get("/api/users/search", async (req, res) => {
     const username = (req.query.username || "").toString().trim();
 
@@ -122,25 +175,201 @@ app.get("/api/users/search", async (req, res) => {
 
     try {
         const result = await pool.query(
-            `SELECT username, actual_name AS name
+            `SELECT
+                username,
+                actual_name AS name,
+                COALESCE(bio, '') AS bio,
+                profile_photo_url AS "profilePhotoUrl",
+                COALESCE(highlights, '[]'::jsonb) AS highlights
              FROM users
-             WHERE username = $1`,
+             WHERE LOWER(username) = LOWER($1)
+             LIMIT 1`,
             [username]
         );
 
-        res.json({
+        return res.json({
             success: true,
             data: result.rows.length ? result.rows[0] : null
         });
+
     } catch (err) {
         console.error("Search error:", err.message);
 
-        res.status(500).json({
+        return res.status(500).json({
             success: false,
             message: "Database error"
         });
     }
 });
+
+
+
+// Update a user's profile.
+// TEMPORARY: Authentication will be added later.
+app.patch("/api/users/profile", async (req, res) => {
+    const {
+        currentUsername,
+        newUsername,
+        name,
+        bio,
+        profilePhotoUrl
+    } = req.body || {};
+
+    if (
+        typeof currentUsername !== "string" ||
+        !currentUsername.trim()
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Current username is required"
+        });
+    }
+
+    const current = currentUsername.trim();
+    const updates = [];
+    const values = [];
+
+    // Helper for safely adding SQL update values.
+    const addUpdate = (column, value) => {
+        values.push(value);
+        updates.push(`${column} = $${values.length}`);
+    };
+
+    // Update username if provided.
+    if (newUsername !== undefined) {
+        if (typeof newUsername !== "string") {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid username"
+            });
+        }
+
+        const cleanedUsername = newUsername.trim();
+
+        if (!/^[a-zA-Z0-9_]{3,30}$/.test(cleanedUsername)) {
+            return res.status(400).json({
+                success: false,
+                message: "Username must be 3-30 characters and contain only letters, numbers, and underscores"
+            });
+        }
+
+        addUpdate("username", cleanedUsername);
+    }
+
+    // Update display name if provided.
+    if (name !== undefined) {
+        if (
+            typeof name !== "string" ||
+            name.trim().length < 1 ||
+            name.trim().length > 60
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Name must be between 1 and 60 characters"
+            });
+        }
+
+        addUpdate("actual_name", name.trim());
+    }
+
+    // Update bio if provided.
+    if (bio !== undefined) {
+        if (
+            typeof bio !== "string" ||
+            bio.length > 250
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Bio must be 250 characters or less"
+            });
+        }
+
+        addUpdate("bio", bio.trim());
+    }
+
+    // Update or clear profile photo URL.
+    if (profilePhotoUrl !== undefined) {
+        if (profilePhotoUrl !== null) {
+            if (typeof profilePhotoUrl !== "string") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid profile photo URL"
+                });
+            }
+
+            try {
+                const photoUrl = new URL(profilePhotoUrl);
+
+                if (photoUrl.protocol !== "https:") {
+                    throw new Error("HTTPS required");
+                }
+            } catch {
+                return res.status(400).json({
+                    success: false,
+                    message: "Profile photo must be a valid HTTPS URL"
+                });
+            }
+        }
+
+        addUpdate("profile_photo_url", profilePhotoUrl);
+    }
+
+    if (updates.length === 0) {
+        return res.status(400).json({
+            success: false,
+            message: "No profile information provided"
+        });
+    }
+
+    addUpdate("updated_at", new Date());
+
+    // Add the current username as the final query parameter.
+    values.push(current);
+
+    try {
+        const result = await pool.query(
+            `UPDATE public.users
+             SET ${updates.join(", ")}
+             WHERE LOWER(username) = LOWER($${values.length})
+             RETURNING
+                username,
+                actual_name AS name,
+                COALESCE(bio, '') AS bio,
+                profile_photo_url AS "profilePhotoUrl",
+                COALESCE(highlights, '[]'::jsonb) AS highlights`,
+            values
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: "User not found"
+            });
+        }
+
+        return res.json({
+            success: true,
+            message: "Profile updated successfully",
+            data: result.rows[0]
+        });
+
+    } catch (err) {
+        console.error("Profile update error:", err.message);
+
+        if (err.code === "23505") {
+            return res.status(409).json({
+                success: false,
+                message: "This username is already taken"
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Database error"
+        });
+    }
+});
+
 
 // Send a friend request.
 app.post("/api/friend-requests", async (req, res) => {

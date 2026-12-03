@@ -95,6 +95,11 @@ class HomeActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
+
+findViewById<TextView>(R.id.navSettings).setOnClickListener {
+    val intent = Intent(this, SettingsActivity::class.java)
+    startActivity(intent)
+}
         tvMenu.setOnClickListener {
             showMenuDialog()
         }

@@ -56,7 +56,16 @@
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@android:drawable/ic_menu_call"
-            app:tint="#1DA1F2" />
+		app:tint="#1DA1F2" />
+
+        <ImageButton
+            android:id="@+id/btnVideoCall"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_camera"
+		app:tint="#1DA1F2" />
+
 
         <ImageButton
             android:id="@+id/btnMenu"
