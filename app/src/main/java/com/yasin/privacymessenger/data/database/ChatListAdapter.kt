@@ -3,6 +3,7 @@ package com.yasin.privacymessenger
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -48,12 +49,15 @@ class ChatListAdapter(
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val tvAvatar: TextView = itemView.findViewById(R.id.tvAvatar)
+        private val ivAvatar: ImageView = itemView.findViewById(R.id.ivAvatar)
         private val tvName: TextView = itemView.findViewById(R.id.tvName)
         private val tvLastMessage: TextView = itemView.findViewById(R.id.tvLastMessage)
         private val tvTime: TextView = itemView.findViewById(R.id.tvTime)
 
         fun bind(item: ChatPreview) {
-            tvAvatar.text = item.displayName.firstOrNull()?.uppercase() ?: "?"
+            // Profile photo if the user has one, otherwise first letter of the name.
+            AvatarLoader.bind(ivAvatar, tvAvatar, item.username, item.displayName)
+
             tvName.text = item.displayName
             tvLastMessage.text = item.lastMessage
             tvTime.text = timeFormat.format(Date(item.timestamp))

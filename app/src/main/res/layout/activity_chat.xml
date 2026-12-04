@@ -26,17 +26,30 @@
             android:contentDescription="Back"
             android:src="@drawable/ic_back" />
 
-        <TextView
-            android:id="@+id/tvAvatar"
+        <FrameLayout
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:layout_marginStart="4dp"
-            android:background="@drawable/bg_avatar"
-            android:gravity="center"
-            android:text="?"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="4dp">
+
+            <TextView
+                android:id="@+id/tvAvatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_avatar"
+                android:gravity="center"
+                android:text="?"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/ivAvatar"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Profile photo"
+                android:scaleType="centerCrop"
+                android:visibility="invisible" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/tvChatTitle"

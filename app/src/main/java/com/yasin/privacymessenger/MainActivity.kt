@@ -37,11 +37,14 @@ class MainActivity : AppCompatActivity() {
             insets
         }
 
-        val btnGetStarted = findViewById<Button>(R.id.btnGetStarted)
+        // Login: existing user confirms an OTP and enters the app.
+        findViewById<Button>(R.id.btnLogin).setOnClickListener {
+            startActivity(Intent(this, LoginActivity::class.java))
+        }
 
-        btnGetStarted.setOnClickListener {
-            val intent = Intent(this, PhoneNumberActivity::class.java)
-            startActivity(intent)
+        // Sign up: unchanged flow (phone number -> ... -> profile setup).
+        findViewById<Button>(R.id.btnSignUp).setOnClickListener {
+            startActivity(Intent(this, PhoneNumberActivity::class.java))
         }
 
         // Check if user is already logged in

@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.enableEdgeToEdge
@@ -136,35 +138,45 @@ class ContactsActivity : AppCompatActivity() {
             Color.WHITE
         )
 
+        val density = resources.displayMetrics.density
+        val avatarSize = (48 * density).toInt()
+
+        val avatarBox = FrameLayout(this)
+
         val profile = TextView(this)
-
-        profile.text =
-            contact.displayName
-                .first()
-                .uppercase()
-
         profile.textSize = 20f
+        profile.gravity = Gravity.CENTER
+        profile.setTextColor(Color.WHITE)
+        profile.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(Color.rgb(70, 90, 120))
+        }
 
-        profile.gravity =
-            Gravity.CENTER
+        val photo = ImageView(this)
+        photo.scaleType = ImageView.ScaleType.CENTER_CROP
+        photo.visibility = View.INVISIBLE
 
-        profile.setTextColor(
-            Color.WHITE
-        )
-
-        profile.setBackgroundColor(
-            Color.rgb(70, 90, 120)
-        )
-
-        val profileParams =
-            LinearLayout.LayoutParams(
-                55,
-                55
+        avatarBox.addView(
+            profile,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
             )
+        )
+        avatarBox.addView(
+            photo,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Profile photo if the contact has one, otherwise first letter of the name.
+        AvatarLoader.bind(photo, profile, contact.username, contact.displayName)
 
         card.addView(
-            profile,
-            profileParams
+            avatarBox,
+            LinearLayout.LayoutParams(avatarSize, avatarSize)
         )
 
         val info = LinearLayout(this)

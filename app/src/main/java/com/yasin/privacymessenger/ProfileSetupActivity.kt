@@ -95,6 +95,8 @@ class ProfileSetupActivity : AppCompatActivity() {
                 // 2. Save locally
                 val database = AppDatabase.getDatabase(this@ProfileSetupActivity)
                 withContext(Dispatchers.IO) {
+                    // Wipe the previous user's chats/contacts if a different user signs up.
+                    SessionCleanup.prepareFor(applicationContext, username)
                     database.userAccountDao().insertAccount(account)
                 }
 

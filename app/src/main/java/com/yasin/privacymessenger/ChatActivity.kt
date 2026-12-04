@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger
 
 import android.app.AlertDialog
@@ -8,6 +7,7 @@ import android.text.format.DateUtils
 import android.util.Log
 import android.view.View
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ImageButton
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -45,6 +45,7 @@ class ChatActivity : AppCompatActivity() {
 
     private lateinit var tvChatTitle: TextView
     private lateinit var tvAvatar: TextView
+    private lateinit var ivAvatar: ImageView
     private lateinit var rvMessages: RecyclerView
     private lateinit var etMessage: EditText
     private lateinit var btnSend: ImageButton
@@ -104,6 +105,7 @@ class ChatActivity : AppCompatActivity() {
 
         tvChatTitle = findViewById(R.id.tvChatTitle)
         tvAvatar = findViewById(R.id.tvAvatar)
+        ivAvatar = findViewById(R.id.ivAvatar)
         rvMessages = findViewById(R.id.rvMessages)
         etMessage = findViewById(R.id.etMessage)
         btnSend = findViewById(R.id.btnSend)
@@ -119,8 +121,9 @@ class ChatActivity : AppCompatActivity() {
             intent.getStringExtra("display_name") ?: chatUsername
 
         tvChatTitle.text = displayName
-        tvAvatar.text =
-            displayName.firstOrNull()?.uppercase() ?: "?"
+
+        // Shows the contact's profile photo, or the first letter of their name.
+        AvatarLoader.bind(ivAvatar, tvAvatar, chatUsername, displayName)
 
         btnBack.setOnClickListener {
             finish()

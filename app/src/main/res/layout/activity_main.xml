@@ -60,14 +60,25 @@
             android:textSize="14sp" />
 
         <Button
-            android:id="@+id/btnGetStarted"
+            android:id="@+id/btnLogin"
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="32dp"
             android:backgroundTint="#087F68"
-            android:text="Get Started"
+            android:text="Login"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnSignUp"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="#DDF5EE"
+            android:text="Sign up"
+            android:textAllCaps="false"
+            android:textColor="#087F68"
             android:textSize="16sp" />
 
         <TextView
