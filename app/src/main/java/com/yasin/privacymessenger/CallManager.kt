@@ -74,6 +74,12 @@ object CallManager {
     val messageDelivered: SharedFlow<JSONObject> = _messageDelivered
     private val _messageUndelivered = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
     val messageUndelivered: SharedFlow<JSONObject> = _messageUndelivered
+    private val _reactionReceived = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
+    val reactionReceived: SharedFlow<JSONObject> = _reactionReceived
+    private val _reactionRelayed = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
+    val reactionRelayed: SharedFlow<JSONObject> = _reactionRelayed
+    private val _reactionUndelivered = MutableSharedFlow<JSONObject>(extraBufferCapacity = 64)
+    val reactionUndelivered: SharedFlow<JSONObject> = _reactionUndelivered
 
     @Synchronized
     fun init(context: Context, username: String) {
@@ -291,6 +297,9 @@ object CallManager {
             socket?.on("receive-message") { args -> (args.firstOrNull() as? JSONObject)?.let { _incomingMessages.tryEmit(it) } }
             socket?.on("message-delivered") { args -> (args.firstOrNull() as? JSONObject)?.let { _messageDelivered.tryEmit(it) } }
             socket?.on("message-undelivered") { args -> (args.firstOrNull() as? JSONObject)?.let { _messageUndelivered.tryEmit(it) } }
+            socket?.on("receive-reaction") { args -> (args.firstOrNull() as? JSONObject)?.let { _reactionReceived.tryEmit(it) } }
+            socket?.on("reaction-relayed") { args -> (args.firstOrNull() as? JSONObject)?.let { _reactionRelayed.tryEmit(it) } }
+            socket?.on("reaction-undelivered") { args -> (args.firstOrNull() as? JSONObject)?.let { _reactionUndelivered.tryEmit(it) } }
 
             socket?.on("incoming-call") { args ->
                 val data = args.firstOrNull() as? JSONObject ?: return@on
@@ -329,12 +338,37 @@ object CallManager {
         } catch (e: Exception) { Log.e(TAG, "Socket init error", e) }
     }
 
-    fun sendMessage(clientMessageId: String, receiverUsername: String, content: String): Boolean {
+    fun sendMessage(
+        clientMessageId: String,
+        receiverUsername: String,
+        content: String,
+        replyToClientMessageId: String? = null,
+        replyToSender: String? = null,
+        replyToContent: String? = null
+    ): Boolean {
         if (socket?.connected() != true || !_registered.value) return false
-        socket?.emit("send-message", JSONObject().apply { 
+        socket?.emit("send-message", JSONObject().apply {
             put("clientMessageId", clientMessageId)
             put("receiverUsername", receiverUsername)
-            put("content", content) 
+            put("content", content)
+            if (!replyToClientMessageId.isNullOrBlank() && !replyToSender.isNullOrBlank()) {
+                put("replyTo", JSONObject().apply {
+                    put("clientMessageId", replyToClientMessageId)
+                    put("senderUsername", replyToSender)
+                    put("content", replyToContent.orEmpty())
+                })
+            }
+        })
+        return true
+    }
+
+    /** reaction = "" removes my reaction. */
+    fun sendReaction(clientMessageId: String, receiverUsername: String, reaction: String): Boolean {
+        if (socket?.connected() != true || !_registered.value) return false
+        socket?.emit("send-reaction", JSONObject().apply {
+            put("clientMessageId", clientMessageId)
+            put("receiverUsername", receiverUsername)
+            put("reaction", reaction)
         })
         return true
     }

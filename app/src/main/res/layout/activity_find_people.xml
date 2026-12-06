@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F7F9FC"
+    android:background="@color/pm_bg"
     android:padding="20dp">
 
     <!-- Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:gravity="center_vertical">
         <Button android:id="@+id/btnBack" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="←" android:textSize="20sp" android:minWidth="0dp" android:paddingStart="12dp" android:paddingEnd="12dp" />
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Find People" android:textSize="24sp" android:textStyle="bold" android:textColor="#172033" android:gravity="center" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Find People" android:textSize="24sp" android:textStyle="bold" android:textColor="@color/pm_text_primary" android:gravity="center" />
         <Space android:layout_width="48dp" android:layout_height="1dp" />
     </LinearLayout>
 
@@ -26,7 +26,7 @@
         android:layout_marginTop="20dp"
         android:text="Incoming Friend Requests"
         android:textStyle="bold"
-        android:textColor="#172033"
+        android:textColor="@color/pm_text_primary"
         android:visibility="gone"/>
         
     <ScrollView
@@ -42,14 +42,14 @@
     </ScrollView>
 
     <!-- Search Area -->
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Find people by their username" android:textSize="15sp" android:textColor="#687386" />
-    <EditText android:id="@+id/etSearchUsername" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="Enter username" android:inputType="text" android:singleLine="true" android:padding="14dp" android:background="#FFFFFF" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Find people by their username" android:textSize="15sp" android:textColor="@color/pm_text_secondary" />
+    <EditText android:id="@+id/etSearchUsername" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="Enter username" android:inputType="text" android:singleLine="true" android:padding="14dp" android:background="@color/pm_surface" android:textColor="@color/pm_text_primary" android:textColorHint="@color/pm_hint" />
     <Button android:id="@+id/btnSearch" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Search" />
 
     <!-- Search Result Area -->
-    <LinearLayout android:id="@+id/resultContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:orientation="vertical" android:visibility="gone" android:background="#FFFFFF" android:padding="18dp">
-        <TextView android:id="@+id/tvResultName" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Name" android:textSize="20sp" android:textStyle="bold" android:textColor="#172033" />
-        <TextView android:id="@+id/tvResultUsername" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@username" android:textSize="15sp" android:textColor="#687386" />
+    <LinearLayout android:id="@+id/resultContainer" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="24dp" android:orientation="vertical" android:visibility="gone" android:background="@color/pm_surface" android:padding="18dp">
+        <TextView android:id="@+id/tvResultName" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Name" android:textSize="20sp" android:textStyle="bold" android:textColor="@color/pm_text_primary" />
+        <TextView android:id="@+id/tvResultUsername" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@username" android:textSize="15sp" android:textColor="@color/pm_text_secondary" />
         
         <!-- Action Buttons (Changes based on relationship) -->
         <LinearLayout android:id="@+id/resultActions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:orientation="horizontal">
@@ -57,5 +57,5 @@
         </LinearLayout>
     </LinearLayout>
 
-    <TextView android:id="@+id/tvSearchMessage" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="" android:textSize="15sp" android:textColor="#687386" android:gravity="center" />
+    <TextView android:id="@+id/tvSearchMessage" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:text="" android:textSize="15sp" android:textColor="@color/pm_text_secondary" android:gravity="center" />
 </LinearLayout>

@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger
 
 import android.content.Context
@@ -149,6 +148,121 @@ object MessageSocketManager {
             }
         }
 
+        // Listen for reactions sent by the other user.
+        scope.launch {
+
+            CallManager.reactionReceived.collect { data ->
+
+                try {
+
+                    val clientMessageId =
+                        data.optString("clientMessageId")
+
+                    val sender =
+                        data.optString("senderUsername")
+
+                    val receiver =
+                        data.optString("receiverUsername")
+
+                    val reaction =
+                        data.optString("reaction")
+
+                    if (
+                        clientMessageId.isBlank() ||
+                        sender.isBlank()
+                    ) {
+                        return@collect
+                    }
+
+                    val account = database.userAccountDao().getAccount()
+                        ?: return@collect
+
+                    if (account.username != receiver) {
+                        return@collect
+                    }
+
+                    val message =
+                        messageDao.getMessageByClientId(clientMessageId)
+                            ?: return@collect
+
+                    // A reaction must come from the person in that chat.
+                    if (message.chatUsername != sender) {
+                        return@collect
+                    }
+
+                    messageDao.setTheirReaction(
+                        clientMessageId,
+                        reaction.ifBlank { null }
+                    )
+
+                } catch (e: Exception) {
+
+                    Log.e(TAG, "Incoming reaction processing failed", e)
+                }
+            }
+        }
+
+        // My reaction reached the other user.
+        scope.launch {
+
+            CallManager.reactionRelayed.collect { data ->
+
+                try {
+
+                    val clientMessageId =
+                        data.optString("clientMessageId")
+
+                    if (clientMessageId.isBlank()) {
+                        return@collect
+                    }
+
+                    messageDao.markReactionSynced(
+                        clientMessageId,
+                        data.optString("reaction")
+                    )
+
+                } catch (e: Exception) {
+
+                    Log.e(TAG, "Reaction acknowledgement failed", e)
+                }
+            }
+        }
+
+        // My reaction could not be delivered.
+        scope.launch {
+
+            CallManager.reactionUndelivered.collect { data ->
+
+                try {
+
+                    val clientMessageId =
+                        data.optString("clientMessageId")
+
+                    if (clientMessageId.isBlank()) {
+                        return@collect
+                    }
+
+                    when (data.optString("reason")) {
+
+                        // Temporary problems: keep it pending and retry later.
+                        "USER_OFFLINE",
+                        "SERVER_ERROR",
+                        "NOT_REGISTERED" -> Unit
+
+                        // Permanent problems: stop retrying.
+                        else -> messageDao.markReactionSynced(
+                            clientMessageId,
+                            data.optString("reaction")
+                        )
+                    }
+
+                } catch (e: Exception) {
+
+                    Log.e(TAG, "Undelivered reaction processing failed", e)
+                }
+            }
+        }
+
         Log.d(TAG, "Message event listeners started")
     }
 
@@ -195,6 +309,18 @@ object MessageSocketManager {
             data.optString("timestamp")
         )
 
+        // Optional: the message this one replies to.
+        val replyTo = data.optJSONObject("replyTo")
+
+        val replyToClientMessageId =
+            replyTo?.optString("clientMessageId")?.takeIf { it.isNotBlank() }
+
+        val replyToSender =
+            replyTo?.optString("senderUsername")?.takeIf { it.isNotBlank() }
+
+        val replyToContent =
+            replyTo?.optString("content")
+
         // Insert locally. The unique clientMessageId index
         // prevents duplicate copies of the same message.
         messageDao.insertMessage(
@@ -204,7 +330,10 @@ object MessageSocketManager {
                 content = content,
                 timestamp = timestamp,
                 clientMessageId = clientMessageId,
-                status = Message.STATUS_SENT
+                status = Message.STATUS_SENT,
+                replyToClientMessageId = replyToClientMessageId,
+                replyToSender = replyToSender,
+                replyToContent = if (replyToClientMessageId != null) replyToContent else null
             )
         )
 

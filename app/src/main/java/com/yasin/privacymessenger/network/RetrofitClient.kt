@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger.network
 
 import okhttp3.OkHttpClient
@@ -15,8 +14,12 @@ object RetrofitClient {
         level = HttpLoggingInterceptor.Level.BASIC
     }
 
+    // The free Render server can take ~30-60 seconds to wake up.
     private val httpClient = OkHttpClient.Builder()
         .addInterceptor(loggingInterceptor)
+        .connectTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
     private val retrofit: Retrofit by lazy {
@@ -35,4 +38,3 @@ object RetrofitClient {
         retrofit.create(UserApi::class.java)
     }
 }
-

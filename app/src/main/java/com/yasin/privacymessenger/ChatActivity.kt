@@ -1,24 +1,32 @@
 package com.yasin.privacymessenger
 
-import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.text.format.DateUtils
 import android.util.Log
+import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
@@ -41,6 +49,15 @@ class ChatActivity : AppCompatActivity() {
         private const val MAX_MESSAGE_LENGTH = 4000
         private const val RETRY_CHECK_INTERVAL = 5000L
         private const val RETRY_INTERVAL = 15000L
+
+        private val REACTIONS = listOf(
+            "\uD83D\uDC4D", // thumbs up
+            "\u2764\uFE0F", // red heart
+            "\uD83D\uDE02", // laughing
+            "\uD83D\uDE2E", // surprised
+            "\uD83D\uDE22", // sad
+            "\uD83D\uDE4F"  // folded hands
+        )
     }
 
     private lateinit var tvChatTitle: TextView
@@ -54,6 +71,15 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var btnScrollDown: ImageButton
     private lateinit var scrollDownContainer: View
     private lateinit var tvUnreadBadge: TextView
+
+    private lateinit var replyBar: View
+    private lateinit var tvReplyBarName: TextView
+    private lateinit var tvReplyBarText: TextView
+    private lateinit var btnCancelReply: ImageButton
+
+    // The message the user is currently replying to (null = normal message).
+    private var replyingTo: Message? = null
+    private var chatDisplayName: String = ""
 
     private lateinit var layoutManager: LinearLayoutManager
     private lateinit var messageAdapter: MessageAdapter
@@ -115,11 +141,18 @@ class ChatActivity : AppCompatActivity() {
         scrollDownContainer = findViewById(R.id.scrollDownContainer)
         tvUnreadBadge = findViewById(R.id.tvUnreadBadge)
 
+        replyBar = findViewById(R.id.replyBar)
+        tvReplyBarName = findViewById(R.id.tvReplyBarName)
+        tvReplyBarText = findViewById(R.id.tvReplyBarText)
+        btnCancelReply = findViewById(R.id.btnCancelReply)
+        btnCancelReply.setOnClickListener { clearReply() }
+
         chatUsername = intent.getStringExtra("username") ?: ""
 
         val displayName =
             intent.getStringExtra("display_name") ?: chatUsername
 
+        chatDisplayName = displayName
         tvChatTitle.text = displayName
 
         // Shows the contact's profile photo, or the first letter of their name.
@@ -228,15 +261,21 @@ class ChatActivity : AppCompatActivity() {
 
             messageAdapter = MessageAdapter(
                 currentUsername = account.username,
-                onDeleteMessage = { message ->
-                    deleteMessage(message)
-                },
+                otherDisplayName = chatDisplayName,
                 onRetryMessage = { message ->
                     retryMessage(message)
+                },
+                onMessageLongPress = { message ->
+                    showMessageActions(message)
+                },
+                onReplyQuoteClick = { clientMessageId ->
+                    scrollToOriginal(clientMessageId)
                 }
             )
 
             rvMessages.adapter = messageAdapter
+
+            setupSwipeToReply()
 
             startObservingMessages()
             startSocketRetry()
@@ -501,6 +540,9 @@ class ChatActivity : AppCompatActivity() {
         val clientMessageId =
             UUID.randomUUID().toString()
 
+        // If the user is replying, keep a snapshot of the original message.
+        val reply = replyingTo
+
         lifecycleScope.launch {
 
             try {
@@ -513,7 +555,10 @@ class ChatActivity : AppCompatActivity() {
                             senderUsername = me,
                             content = content,
                             clientMessageId = clientMessageId,
-                            status = Message.STATUS_PENDING
+                            status = Message.STATUS_PENDING,
+                            replyToClientMessageId = reply?.clientMessageId,
+                            replyToSender = reply?.senderUsername,
+                            replyToContent = reply?.content?.take(200)
                         )
                     )
                 }
@@ -531,6 +576,7 @@ class ChatActivity : AppCompatActivity() {
 
                 // Clear the input only after Room has saved it.
                 etMessage.text.clear()
+                clearReply()
 
                 // Try Socket.IO delivery.
                 sendPendingMessage(localId.toInt())
@@ -623,7 +669,10 @@ class ChatActivity : AppCompatActivity() {
             val acceptedBySocket = CallManager.sendMessage(
                 clientMessageId = clientMessageId,
                 receiverUsername = message.chatUsername,
-                content = message.content
+                content = message.content,
+                replyToClientMessageId = message.replyToClientMessageId,
+                replyToSender = message.replyToSender,
+                replyToContent = message.replyToContent
             )
 
             if (acceptedBySocket) {
@@ -701,6 +750,314 @@ class ChatActivity : AppCompatActivity() {
 
             sendPendingMessage(message.id)
         }
+
+        retryPendingReactions()
+    }
+
+    // ==========================================
+    // REACTIONS
+    // ==========================================
+
+    /** Resend reactions that have not yet reached the other user. */
+    private suspend fun retryPendingReactions() {
+
+        val pending = withContext(Dispatchers.IO) {
+            database.messageDao().getPendingReactions(chatUsername)
+        }
+
+        for (message in pending) {
+
+            val id = message.clientMessageId ?: continue
+
+            CallManager.sendReaction(
+                id,
+                chatUsername,
+                message.myReaction.orEmpty()
+            )
+        }
+    }
+
+    private fun toggleReaction(message: Message, emoji: String) {
+
+        val id = message.clientMessageId ?: return
+
+        // Tapping the same emoji again removes my reaction.
+        val newReaction: String? =
+            if (message.myReaction == emoji) null else emoji
+
+        lifecycleScope.launch {
+
+            try {
+
+                withContext(Dispatchers.IO) {
+                    database.messageDao().setMyReaction(id, newReaction)
+                }
+
+                // If the socket is not ready it stays pending and is retried.
+                CallManager.sendReaction(
+                    id,
+                    chatUsername,
+                    newReaction.orEmpty()
+                )
+
+            } catch (e: CancellationException) {
+
+                throw e
+
+            } catch (e: Exception) {
+
+                Log.e(TAG, "Could not save reaction", e)
+            }
+        }
+    }
+
+    // ==========================================
+    // MESSAGE ACTIONS (long press): react / reply / copy / delete
+    // ==========================================
+
+    private fun showMessageActions(message: Message) {
+
+        val me = currentUsername ?: return
+        val clientId = message.clientMessageId
+
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+
+        val dialog = AlertDialog.Builder(this).create()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(8))
+        }
+
+        // Emoji row. My own message can only be reacted to once delivered.
+        val canReact =
+            clientId != null &&
+                (message.senderUsername != me ||
+                    message.status == Message.STATUS_SENT)
+
+        if (canReact) {
+
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+
+            for (emoji in REACTIONS) {
+
+                val chip = TextView(this).apply {
+                    text = emoji
+                    textSize = 28f
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
+
+                    if (message.myReaction == emoji) {
+                        setBackgroundResource(R.drawable.bg_chip_pm)
+                    }
+
+                    setOnClickListener {
+                        dialog.dismiss()
+                        toggleReaction(message, emoji)
+                    }
+                }
+
+                row.addView(chip)
+            }
+
+            root.addView(row)
+        }
+
+        fun addAction(label: String, onClick: () -> Unit) {
+
+            val action = TextView(this).apply {
+                text = label
+                textSize = 16f
+                setTextColor(ContextCompat.getColor(this@ChatActivity, R.color.pm_text_primary))
+                setPadding(dp(8), dp(14), dp(8), dp(14))
+
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
+                }
+            }
+
+            root.addView(action)
+        }
+
+        if (!clientId.isNullOrBlank()) {
+            addAction("Reply") { startReply(message) }
+        }
+
+        addAction("Copy") { copyToClipboard(message.content) }
+
+        addAction("Delete for me") { confirmDeleteMessage(message) }
+
+        dialog.setView(root)
+        dialog.show()
+    }
+
+    private fun copyToClipboard(text: String) {
+
+        val clipboard =
+            getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+        clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
+
+        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmDeleteMessage(message: Message) {
+
+        AlertDialog.Builder(this)
+            .setTitle("Delete message?")
+            .setMessage("This message will be deleted from this device only.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ -> deleteMessage(message) }
+            .show()
+    }
+
+    // ==========================================
+    // REPLY
+    // ==========================================
+
+    private fun startReply(message: Message) {
+
+        if (message.clientMessageId.isNullOrBlank()) {
+
+            Toast.makeText(
+                this,
+                "You cannot reply to this older message.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        replyingTo = message
+
+        tvReplyBarName.text =
+            if (message.senderUsername == currentUsername) "You" else chatDisplayName
+
+        tvReplyBarText.text = message.content
+        replyBar.visibility = View.VISIBLE
+
+        etMessage.requestFocus()
+
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(etMessage, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun clearReply() {
+
+        replyingTo = null
+        replyBar.visibility = View.GONE
+    }
+
+    /** Scroll to the message that a reply quotes. */
+    private fun scrollToOriginal(clientMessageId: String) {
+
+        val index = messageAdapter.currentList.indexOfFirst {
+            it is ChatItem.Bubble &&
+                it.message.clientMessageId == clientMessageId
+        }
+
+        if (index < 0) {
+
+            Toast.makeText(
+                this,
+                "The original message is no longer available.",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        layoutManager.scrollToPositionWithOffset(index, 200)
+    }
+
+    /** Swipe a message to the right to reply, like WhatsApp. */
+    private fun setupSwipeToReply() {
+
+        val maxSwipe = 72 * resources.displayMetrics.density
+
+        val callback = object : ItemTouchHelper.SimpleCallback(
+            0,
+            ItemTouchHelper.RIGHT
+        ) {
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean = false
+
+            override fun getSwipeDirs(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int {
+
+                val position = viewHolder.adapterPosition
+
+                val item =
+                    if (position != RecyclerView.NO_POSITION)
+                        messageAdapter.currentList.getOrNull(position)
+                    else null
+
+                return if (item is ChatItem.Bubble) {
+                    super.getSwipeDirs(recyclerView, viewHolder)
+                } else {
+                    0
+                }
+            }
+
+            override fun getSwipeThreshold(
+                viewHolder: RecyclerView.ViewHolder
+            ): Float = 0.15f
+
+            override fun onSwiped(
+                viewHolder: RecyclerView.ViewHolder,
+                direction: Int
+            ) {
+
+                val position = viewHolder.adapterPosition
+
+                if (position == RecyclerView.NO_POSITION) return
+
+                val item =
+                    messageAdapter.currentList.getOrNull(position)
+                        as? ChatItem.Bubble
+
+                // Snap the row back into place.
+                messageAdapter.notifyItemChanged(position)
+
+                if (item != null) {
+                    startReply(item.message)
+                }
+            }
+
+            override fun onChildDraw(
+                c: android.graphics.Canvas,
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+
+                // Only let the row slide a short distance.
+                super.onChildDraw(
+                    c,
+                    recyclerView,
+                    viewHolder,
+                    minOf(dX, maxSwipe),
+                    dY,
+                    actionState,
+                    isCurrentlyActive
+                )
+            }
+        }
+
+        ItemTouchHelper(callback).attachToRecyclerView(rvMessages)
     }
 
     // ==========================================

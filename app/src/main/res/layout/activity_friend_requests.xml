@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F7F9FC"
+    android:background="@color/pm_bg"
     android:padding="20dp">
 
     <!-- Header -->
@@ -33,7 +33,7 @@
             android:text="Friend Requests"
             android:textSize="24sp"
             android:textStyle="bold"
-            android:textColor="#172033"
+            android:textColor="@color/pm_text_primary"
             android:gravity="center" />
 
         <Space
@@ -50,7 +50,7 @@
         android:layout_marginTop="20dp"
         android:text="People who want to connect with you"
         android:textSize="15sp"
-        android:textColor="#687386" />
+        android:textColor="@color/pm_text_secondary" />
 
     <!-- Requests -->
 
@@ -70,7 +70,7 @@
         android:layout_marginTop="40dp"
         android:text="No pending friend requests"
         android:textSize="16sp"
-        android:textColor="#687386"
+        android:textColor="@color/pm_text_secondary"
         android:gravity="center" />
 
 </LinearLayout>

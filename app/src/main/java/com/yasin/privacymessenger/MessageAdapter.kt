@@ -1,14 +1,10 @@
 package com.yasin.privacymessenger
 
-import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -24,8 +20,12 @@ sealed class ChatItem {
 
 class MessageAdapter(
     private val currentUsername: String,
-    private val onDeleteMessage: (Message) -> Unit,
-    private val onRetryMessage: (Message) -> Unit
+    /** Display name of the person I am chatting with (used in reply quotes). */
+    private val otherDisplayName: String,
+    private val onRetryMessage: (Message) -> Unit,
+    private val onMessageLongPress: (Message) -> Unit,
+    /** Called with the clientMessageId of the original message when a quote is tapped. */
+    private val onReplyQuoteClick: (String) -> Unit
 ) : ListAdapter<ChatItem, RecyclerView.ViewHolder>(DIFF) {
 
     private val timeFormat: DateFormat = DateFormat.getTimeInstance(DateFormat.SHORT)
@@ -35,7 +35,6 @@ class MessageAdapter(
         private const val TYPE_RECEIVED = 2
         private const val TYPE_DATE = 3
 
-        private const val COLOR_NORMAL = 0xFF667781.toInt()
         private const val COLOR_FAILED = 0xFFD32F2F.toInt()
 
         private val DIFF = object : DiffUtil.ItemCallback<ChatItem>() {
@@ -83,21 +82,45 @@ class MessageAdapter(
     }
 
     private fun bindMessage(holder: MessageViewHolder, message: Message) {
+        val context = holder.itemView.context
+
         holder.tvMessage.text = message.content
 
         val time = timeFormat.format(Date(message.timestamp))
         val isMine = message.senderUsername == currentUsername
 
-        holder.tvTimestamp.setTextColor(COLOR_NORMAL)
+        holder.tvTimestamp.setTextColor(ContextCompat.getColor(context, R.color.pm_chat_hint))
 
         holder.tvTimestamp.text = when {
             !isMine -> time
-            message.status == Message.STATUS_PENDING -> "$time  \uD83D\uDD53"
+            message.status == Message.STATUS_PENDING -> "$time  🕓"
             message.status == Message.STATUS_FAILED -> {
                 holder.tvTimestamp.setTextColor(COLOR_FAILED)
-                "Not sent \u2022 tap to retry"
+                "Not sent • tap to retry"
             }
-            else -> "$time  \u2713"
+            else -> "$time  ✓"
+        }
+
+        // ----- Reply quote -----
+        val replyId = message.replyToClientMessageId
+        if (replyId != null && message.replyToContent != null) {
+            holder.replyContainer.visibility = View.VISIBLE
+            holder.tvReplyName.text =
+                if (message.replyToSender == currentUsername) "You" else otherDisplayName
+            holder.tvReplyText.text = message.replyToContent
+            holder.replyContainer.setOnClickListener { onReplyQuoteClick(replyId) }
+        } else {
+            holder.replyContainer.visibility = View.GONE
+            holder.replyContainer.setOnClickListener(null)
+        }
+
+        // ----- Reactions -----
+        val reactions = listOfNotNull(message.theirReaction, message.myReaction)
+        if (reactions.isEmpty()) {
+            holder.tvReactions.visibility = View.GONE
+        } else {
+            holder.tvReactions.visibility = View.VISIBLE
+            holder.tvReactions.text = reactions.joinToString(" ")
         }
 
         // Tap a failed message to retry it (like WhatsApp).
@@ -108,42 +131,23 @@ class MessageAdapter(
             holder.itemView.isClickable = false
         }
 
-        holder.itemView.setOnLongClickListener {
-            val context = holder.itemView.context
-
-            AlertDialog.Builder(context)
-                .setItems(arrayOf("Copy", "Delete for me")) { _, which ->
-                    if (which == 0) {
-                        copyToClipboard(context, message.content)
-                    } else {
-                        confirmDelete(context, message)
-                    }
-                }
-                .show()
-
+        // Long-press anywhere on the row: react / reply / copy / delete.
+        val longPress = View.OnLongClickListener {
+            onMessageLongPress(message)
             true
         }
-    }
-
-    private fun copyToClipboard(context: Context, text: String) {
-        val clipboard =
-            context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("message", text))
-        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun confirmDelete(context: Context, message: Message) {
-        AlertDialog.Builder(context)
-            .setTitle("Delete message?")
-            .setMessage("This message will be deleted from this device only.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ -> onDeleteMessage(message) }
-            .show()
+        holder.itemView.setOnLongClickListener(longPress)
+        holder.bubble.setOnLongClickListener(longPress)
     }
 
     class MessageViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        val bubble: View = itemView.findViewById(R.id.bubble)
         val tvMessage: TextView = itemView.findViewById(R.id.tvMessage)
         val tvTimestamp: TextView = itemView.findViewById(R.id.tvTimestamp)
+        val replyContainer: View = itemView.findViewById(R.id.replyContainer)
+        val tvReplyName: TextView = itemView.findViewById(R.id.tvReplyName)
+        val tvReplyText: TextView = itemView.findViewById(R.id.tvReplyText)
+        val tvReactions: TextView = itemView.findViewById(R.id.tvReactions)
     }
 
     class DateViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {

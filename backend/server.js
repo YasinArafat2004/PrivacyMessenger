@@ -846,6 +846,36 @@ io.on("connection", (socket) => {
                 return;
             }
 
+            // Optional reply: a short snapshot of the message being replied to.
+            let replyTo = null;
+
+            if (data.replyTo !== undefined && data.replyTo !== null) {
+                const r = data.replyTo;
+
+                if (
+                    typeof r !== "object" ||
+                    typeof r.clientMessageId !== "string" ||
+                    r.clientMessageId.length < 1 ||
+                    r.clientMessageId.length > 100 ||
+                    typeof r.senderUsername !== "string" ||
+                    r.senderUsername.length < 1 ||
+                    r.senderUsername.length > 50 ||
+                    typeof r.content !== "string"
+                ) {
+                    socket.emit("message-undelivered", {
+                        clientMessageId,
+                        reason: "INVALID_MESSAGE"
+                    });
+                    return;
+                }
+
+                replyTo = {
+                    clientMessageId: r.clientMessageId,
+                    senderUsername: r.senderUsername,
+                    content: r.content.slice(0, 200)
+                };
+            }
+
             const receiverCheck = await pool.query(
                 "SELECT username FROM users WHERE username = $1",
                 [receiverUsername]
@@ -880,6 +910,10 @@ io.on("connection", (socket) => {
                 content,
                 timestamp: new Date().toISOString()
             };
+
+            if (replyTo) {
+                message.replyTo = replyTo;
+            }
 
             for (const recipientSocketId of recipientSockets) {
                 io.to(recipientSocketId).emit("receive-message", message);
@@ -937,6 +971,82 @@ io.on("connection", (socket) => {
             );
         } catch (err) {
             console.error("Delivery acknowledgement error:", err.message);
+        }
+    });
+
+    // ======================================
+    // MESSAGE REACTIONS (emoji, relayed only - nothing is stored)
+    // ======================================
+
+    socket.on("send-reaction", (data) => {
+        const senderUsername = socket.username;
+
+        const clientMessageId =
+            data && typeof data.clientMessageId === "string"
+                ? data.clientMessageId
+                : null;
+
+        const reaction =
+            data && typeof data.reaction === "string"
+                ? data.reaction
+                : "";
+
+        const fail = (reason) => {
+            socket.emit("reaction-undelivered", {
+                clientMessageId,
+                reaction,
+                reason
+            });
+        };
+
+        try {
+            if (!senderUsername) {
+                fail("NOT_REGISTERED");
+                return;
+            }
+
+            if (!data || typeof data !== "object") {
+                return;
+            }
+
+            const receiverUsername =
+                typeof data.receiverUsername === "string"
+                    ? data.receiverUsername.trim()
+                    : "";
+
+            if (
+                !clientMessageId ||
+                clientMessageId.length > 100 ||
+                !receiverUsername ||
+                receiverUsername.length > 50 ||
+                receiverUsername === senderUsername ||
+                typeof data.reaction !== "string" ||
+                reaction.length > 16
+            ) {
+                fail("INVALID_REACTION");
+                return;
+            }
+
+            const delivered = emitToUser(receiverUsername, "receive-reaction", {
+                clientMessageId,
+                senderUsername,
+                receiverUsername,
+                reaction
+            });
+
+            if (!delivered) {
+                fail("USER_OFFLINE");
+                return;
+            }
+
+            socket.emit("reaction-relayed", { clientMessageId, reaction });
+
+            console.log(
+                `[reaction] ${senderUsername} -> ${receiverUsername} (${clientMessageId})`
+            );
+        } catch (err) {
+            console.error("Reaction relay error:", err.message);
+            fail("SERVER_ERROR");
         }
     });
 

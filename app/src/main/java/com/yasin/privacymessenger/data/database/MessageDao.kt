@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger.data.database
 
 import androidx.room.Dao
@@ -156,4 +155,50 @@ interface MessageDao {
         WHERE chatUsername = :chatUsername
     """)
     suspend fun clearChat(chatUsername: String)
+
+    // ----- Reactions -----
+
+    @Query("""
+        UPDATE messages
+        SET myReaction = :reaction,
+            reactionPending = 1
+        WHERE clientMessageId = :clientMessageId
+        AND isDeleted = 0
+    """)
+    suspend fun setMyReaction(
+        clientMessageId: String,
+        reaction: String?
+    )
+
+    @Query("""
+        UPDATE messages
+        SET theirReaction = :reaction
+        WHERE clientMessageId = :clientMessageId
+        AND isDeleted = 0
+    """)
+    suspend fun setTheirReaction(
+        clientMessageId: String,
+        reaction: String?
+    )
+
+    // Only clears "pending" if my reaction is still the one that was delivered.
+    @Query("""
+        UPDATE messages
+        SET reactionPending = 0
+        WHERE clientMessageId = :clientMessageId
+        AND IFNULL(myReaction, '') = :reaction
+    """)
+    suspend fun markReactionSynced(
+        clientMessageId: String,
+        reaction: String
+    )
+
+    @Query("""
+        SELECT * FROM messages
+        WHERE chatUsername = :chatUsername
+        AND reactionPending = 1
+        AND isDeleted = 0
+        ORDER BY id ASC
+    """)
+    suspend fun getPendingReactions(chatUsername: String): List<Message>
 }

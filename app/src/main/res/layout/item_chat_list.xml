@@ -24,7 +24,7 @@
             android:background="@drawable/bg_avatar_light"
             android:gravity="center"
             android:text="A"
-            android:textColor="#1DA1F2"
+            android:textColor="@color/pm_home_accent"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -54,7 +54,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Contact Name"
-            android:textColor="#14171A"
+            android:textColor="@color/pm_home_title"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -66,7 +66,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="Hello, how are you?"
-            android:textColor="#657786"
+            android:textColor="@color/pm_home_secondary"
             android:textSize="14sp" />
     </LinearLayout>
 
@@ -76,7 +76,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="10:30 AM"
-        android:textColor="#657786"
+        android:textColor="@color/pm_home_secondary"
         android:textSize="12sp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@+id/tvName" />

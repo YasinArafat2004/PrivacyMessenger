@@ -6,7 +6,7 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F7F9FC">
+    android:background="@color/pm_bg">
 
     <LinearLayout
         android:id="@+id/content"
@@ -23,10 +23,10 @@
         <TextView
             android:layout_width="88dp"
             android:layout_height="88dp"
-            android:background="#DDF5EE"
+            android:background="@color/pm_accent_soft"
             android:gravity="center"
             android:text="P"
-            android:textColor="#087F68"
+            android:textColor="@color/pm_accent"
             android:textSize="48sp"
             android:textStyle="bold" />
 
@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
             android:text="PrivacyMessenger"
-            android:textColor="#172B3A"
+            android:textColor="@color/pm_text_primary"
             android:textSize="28sp"
             android:textStyle="bold" />
 
@@ -46,7 +46,7 @@
             android:gravity="center"
             android:lineSpacingExtra="4dp"
             android:text="Your conversations. Your control."
-            android:textColor="#607080"
+            android:textColor="@color/pm_text_secondary"
             android:textSize="16sp" />
 
         <TextView
@@ -56,7 +56,7 @@
             android:gravity="center"
             android:lineSpacingExtra="5dp"
             android:text="A privacy-focused messaging experience, designed with your data in mind."
-            android:textColor="#607080"
+            android:textColor="@color/pm_text_secondary"
             android:textSize="14sp" />
 
         <Button
@@ -64,7 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="32dp"
-            android:backgroundTint="#087F68"
+            android:backgroundTint="@color/pm_accent"
             android:text="Login"
             android:textAllCaps="false"
             android:textColor="#FFFFFF"
@@ -75,10 +75,10 @@
             android:layout_width="match_parent"
             android:layout_height="56dp"
             android:layout_marginTop="12dp"
-            android:backgroundTint="#DDF5EE"
+            android:backgroundTint="@color/pm_accent_soft"
             android:text="Sign up"
             android:textAllCaps="false"
-            android:textColor="#087F68"
+            android:textColor="@color/pm_accent"
             android:textSize="16sp" />
 
         <TextView
@@ -87,7 +87,7 @@
             android:layout_marginTop="18dp"
             android:gravity="center"
             android:text="Your messages stay on your device by default."
-            android:textColor="#718096"
+            android:textColor="@color/pm_text_secondary"
             android:textSize="12sp" />
 
     </LinearLayout>

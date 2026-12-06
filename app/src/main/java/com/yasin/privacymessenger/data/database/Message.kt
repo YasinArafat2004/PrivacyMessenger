@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger.data.database
 
 import androidx.room.ColumnInfo
@@ -38,7 +37,20 @@ data class Message(
 
     // Deleted messages remain as tombstones to prevent restoration.
     @ColumnInfo(defaultValue = "0")
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+
+    // ----- Reply: a snapshot of the message being replied to -----
+    val replyToClientMessageId: String? = null,
+    val replyToSender: String? = null,
+    val replyToContent: String? = null,
+
+    // ----- Reactions (emoji). Null = no reaction. -----
+    val myReaction: String? = null,
+    val theirReaction: String? = null,
+
+    // True while my latest reaction change has not reached the other user.
+    @ColumnInfo(defaultValue = "0")
+    val reactionPending: Boolean = false
 
 ) {
     companion object {

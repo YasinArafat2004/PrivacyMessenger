@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pm_bg">#0F1720</color>
+    <color name="pm_surface">#1B2430</color>
+    <color name="pm_text_primary">#E8EDF3</color>
+    <color name="pm_text_secondary">#9AA6B5</color>
+    <color name="pm_hint">#6B7785</color>
+    <color name="pm_accent">#1FA58B</color>
+    <color name="pm_accent_soft">#14372F</color>
+    <color name="pm_error">#FF6B5E</color>
+    <color name="pm_avatar_bg">#2C3A47</color>
+
+    <color name="pm_home_bg">#0F1419</color>
+    <color name="pm_home_bar">#15202B</color>
+    <color name="pm_home_accent">#1DA1F2</color>
+    <color name="pm_home_title">#E7E9EA</color>
+    <color name="pm_home_secondary">#8899A6</color>
+
+    <color name="pm_chat_bg">#0B141A</color>
+    <color name="pm_chat_header">#1F2C34</color>
+    <color name="pm_chat_input_bg">#2A3942</color>
+    <color name="pm_chat_text">#E9EDEF</color>
+    <color name="pm_chat_hint">#8696A0</color>
+
+    <color name="pm_bubble_sent">#005C4B</color>
+    <color name="pm_bubble_received">#202C33</color>
+    <color name="pm_date_chip">#182229</color>
+    <color name="pm_date_text">#8696A0</color>
+    <color name="pm_reply_bg">#33000000</color>
+    <color name="pm_reply_bar">#06CF9C</color>
+    <color name="pm_reaction_bg">#1F2C34</color>
+    <color name="pm_reaction_stroke">#2A3942</color>
+</resources>

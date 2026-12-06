@@ -1,4 +1,3 @@
-
 package com.yasin.privacymessenger.data.database
 
 import android.content.Context
@@ -15,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         Contact::class,
         Message::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -119,6 +118,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Version 7 -> 8: replies and reactions.
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+
+                db.execSQL("ALTER TABLE messages ADD COLUMN replyToClientMessageId TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN replyToSender TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN replyToContent TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN myReaction TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN theirReaction TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE messages ADD COLUMN reactionPending INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -134,7 +146,8 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .build()
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- General screens (login, contacts, find people, requests) -->
+    <color name="pm_bg">#F7F9FC</color>
+    <color name="pm_surface">#FFFFFF</color>
+    <color name="pm_text_primary">#172033</color>
+    <color name="pm_text_secondary">#687386</color>
+    <color name="pm_hint">#8A97A5</color>
+    <color name="pm_accent">#087F68</color>
+    <color name="pm_accent_soft">#DDF5EE</color>
+    <color name="pm_error">#C0392B</color>
+    <color name="pm_avatar_bg">#E1E8ED</color>
+
+    <!-- Home (chat list) -->
+    <color name="pm_home_bg">#F5F8FA</color>
+    <color name="pm_home_bar">#1DA1F2</color>
+    <color name="pm_home_accent">#1DA1F2</color>
+    <color name="pm_home_title">#14171A</color>
+    <color name="pm_home_secondary">#657786</color>
+
+    <!-- Chat screen -->
+    <color name="pm_chat_bg">#EFEAE2</color>
+    <color name="pm_chat_header">#008069</color>
+    <color name="pm_chat_input_bg">#FFFFFF</color>
+    <color name="pm_chat_text">#111B21</color>
+    <color name="pm_chat_hint">#667781</color>
+
+    <!-- Message bubbles, reply quotes, reactions -->
+    <color name="pm_bubble_sent">#D9FDD3</color>
+    <color name="pm_bubble_received">#FFFFFF</color>
+    <color name="pm_date_chip">#E6FFFFFF</color>
+    <color name="pm_date_text">#54656F</color>
+    <color name="pm_reply_bg">#14000000</color>
+    <color name="pm_reply_bar">#06A884</color>
+    <color name="pm_reaction_bg">#FFFFFF</color>
+    <color name="pm_reaction_stroke">#E0E0E0</color>
+</resources>
